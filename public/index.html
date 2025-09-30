@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Registro Face ID</title>
+  <style>
+    body {
+      margin: 0;
+      background: #000;
+      color: #fff;
+      font-family: 'Segoe UI', sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-direction: column;
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    h2 {
+      text-align: center;
+    }
+
+    input, button {
+      display: block;
+      width: 300px;
+      margin: 10px auto;
+      padding: 10px;
+      font-size: 1rem;
+      border-radius: 5px;
+      border: none;
+    }
+
+    button {
+      background-color: #0f0;
+      color: #000;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    p.message {
+      text-align: center;
+      font-size: 1rem;
+      color: #0f0;
+    }
+
+    .face-container {
+      position: relative;
+      width: 320px;
+      height: 420px;
+      margin: 20px auto;
+    }
+
+    /* Video en forma ovalada - ocupa todo el espacio */
+    #video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50% / 40%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+
+    /* Progress Ring - Aro ultra-fino alrededor del video */
+    .progress-ring {
+      position: absolute;
+      top: -1px;
+      left: -1px;
+      width: calc(100% + 2px);
+      height: calc(100% + 2px);
+      border-radius: 50% / 40%;
+      background: conic-gradient(#0f0 0deg, #0f0 0deg, transparent 0deg, transparent 360deg);
+      -webkit-mask: radial-gradient(ellipse at center, transparent 49.9%, black 50.1%);
+      mask: radial-gradient(ellipse at center, transparent 49.9%, black 50.1%);
+      z-index: 3;
+      transition: all 0.3s ease-out;
+    }
+
+    /* Aro de fondo ultra-sutil y fino */
+    #progress {
+      position: absolute;
+      top: -1px;
+      left: -1px;
+      width: calc(100% + 2px);
+      height: calc(100% + 2px);
+      border-radius: 50% / 40%;
+      border: 0.5px solid rgba(255, 255, 255, 0.05);
+      z-index: 2;
+    }
+    
+    /* Indicador de progreso por pasos */
+    .progress-indicator {
+      position: absolute;
+      bottom: -25px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+      z-index: 4;
+    }
+    
+    .progress-step {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      transition: all 0.3s ease;
+    }
+    
+    .progress-step.completed {
+      background: #0f0;
+      border-color: #0f0;
+      box-shadow: 0 0 8px #0f0;
+      transform: scale(1.1);
+    }
+    
+    .progress-step.current {
+      background: #ff0;
+      border-color: #ff0;
+      box-shadow: 0 0 8px #ff0;
+      animation: pulse 1s infinite;
+      transform: scale(1.2);
+    }
+    
+    @keyframes pulse {
+      0%, 100% { 
+        transform: scale(1.2);
+        box-shadow: 0 0 8px #ff0;
+      }
+      50% { 
+        transform: scale(1.4);
+        box-shadow: 0 0 12px #ff0;
+      }
+    }
+    
+    @keyframes successPulse {
+      0%, 100% { 
+        box-shadow: 0 0 15px #0f0, inset 0 0 10px rgba(0,255,0,0.2);
+        transform: scale(1);
+      }
+      50% { 
+        box-shadow: 0 0 25px #0f0, inset 0 0 15px rgba(0,255,0,0.3);
+        transform: scale(1.01);
+      }
+    }
+
+
+
+    #finalMessage {
+      margin-top: 20px;
+      font-size: 1.2rem;
+      color: #0f0;
+      display: none;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div style="text-align: center; margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 5px;">
+    <a href="identify.html" style="margin-right: 15px; text-decoration: none; color: #007bff; font-weight: bold;">🎯 Identificación</a>
+    <a href="asistencias.html" style="margin-right: 15px; text-decoration: none; color: #007bff; font-weight: bold;">📊 Ver Asistencias</a>
+  </div>
+
+  <!-- Paso 1: Documento -->
+  <div id="step1">
+    <h2>Ingrese su número de documento</h2>
+    <input type="text" id="documento" placeholder="Documento">
+    <button id="btnNextDoc">Siguiente</button>
+    <p id="docMessage" class="message"></p>
+  </div>
+
+  <!-- Paso 2: Datos personales -->
+  <div id="step2" style="display:none;">
+    <h2>Datos personales</h2>
+    <input type="text" id="nombre" placeholder="Nombre">
+    <input type="text" id="apellido" placeholder="Apellido">
+    <input type="email" id="correo" placeholder="Correo">
+    <input type="text" id="facultad" placeholder="Facultad">
+    <input type="text" id="carrera" placeholder="Carrera">
+    <button id="btnNextData">Siguiente</button>
+    <p id="dataMessage" class="message"></p>
+  </div>
+
+  <!-- Paso 3: Captura de imágenes -->
+  <div id="step3" style="display:none;">
+    <div id="indicacion">Mira al frente</div>
+
+    <div class="face-container">
+      <video id="video" autoplay muted playsinline></video>
+      <div id="progress"></div>
+      <div class="progress-ring"></div>
+      <div class="progress-indicator">
+        <div class="progress-step" data-step="0" title="Frontal"></div>
+        <div class="progress-step" data-step="1" title="Izquierda"></div>
+        <div class="progress-step" data-step="2" title="Derecha"></div>
+        <div class="progress-step" data-step="3" title="Arriba"></div>
+        <div class="progress-step" data-step="4" title="Abajo"></div>
+      </div>
+    </div>
+
+    <p id="finalMessage">✔ Capturas completas.</p>
+    <button id="btnSubmit" style="display:none;">Finalizar Registro</button>
+    <p id="captureMessage" class="message"></p>
+  </div>
+
+  <script defer src="https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <script defer src="script.js"></script>
+
+</body>
+</html>

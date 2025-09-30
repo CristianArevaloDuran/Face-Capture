@@ -1,0 +1,24 @@
+{
+  "name": "node",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "setup": "npm install && setup_python.bat",
+    "clean": "cleanup.bat",
+    "test": "python test_python_setup.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "dotenv": "^17.2.2",
+    "express": "^5.1.0",
+    "moment-timezone": "^0.6.0",
+    "mongoose": "^8.18.2",
+    "multer": "^2.0.2"
+  }
+}

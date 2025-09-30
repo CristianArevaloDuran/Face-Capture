@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Identificar Usuario</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h2 {
+      color: #333;
+      margin-bottom: 20px;
+    }
+
+    .video-container {
+      position: relative;
+      width: 640px;
+      height: 480px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+      border-radius: 15px;
+      overflow: hidden;
+      margin-bottom: 15px;
+    }
+
+    video, canvas {
+      width: 100%;
+      height: 100%;
+      border-radius: 15px;
+    }
+
+    #overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+    }
+
+    #status {
+      font-weight: bold;
+      font-size: 18px;
+      margin: 10px 0;
+      color: #555;
+    }
+
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.3s ease;
+      margin-top: 10px;
+      display: none;
+    }
+
+    #retryBtn {
+      background-color: #007bff;
+      color: white;
+    }
+
+    #retryBtn:hover {
+      background-color: #0056b3;
+    }
+
+    #recaptureBtn {
+      background-color: #28a745;
+      color: white;
+    }
+
+    #recaptureBtn:hover {
+      background-color: #1e7e34;
+    }
+
+    .status-success {
+      color: green;
+    }
+
+    .status-fail {
+      color: red;
+    }
+
+  </style>
+</head>
+<body>
+  <div style="text-align: center; margin-bottom: 20px;">
+    <a href="index.html" style="margin-right: 15px; text-decoration: none; color: #007bff;">🏠 Registro</a>
+    <a href="asistencias.html" style="margin-right: 15px; text-decoration: none; color: #007bff;">📊 Ver Asistencias</a>
+  </div>
+  
+  <h2>Identificación Facial</h2>
+  <div class="video-container">
+    <video id="video" autoplay muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+  <div id="status">Cargando...</div>
+  <button id="retryBtn">Reintentar</button>
+  <button id="recaptureBtn">Volver a capturar</button>
+
+<script defer src="https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+(async () => {
+  const video = document.getElementById("video");
+  const overlay = document.getElementById("overlay");
+  const ctx = overlay.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const retryBtn = document.getElementById("retryBtn");
+  const recaptureBtn = document.getElementById("recaptureBtn");
+
+  let attemptCount = 0;
+  const MAX_ATTEMPTS = 3;
+  let recognizing = true;
+  let isProcessing = false;
+  let lastIdentificationTime = 0;
+  const IDENTIFICATION_DELAY = 2000; // 2 segundos entre identificaciones
+
+  async function waitFaceApi(timeout = 8000) {
+    const start = Date.now();
+    while (typeof window.faceapi === "undefined") {
+      if (Date.now() - start > timeout) throw new Error("faceapi no cargó (timeout)");
+      await new Promise(r => setTimeout(r, 100));
+    }
+  }
+
+  // Cargar modelos
+  await waitFaceApi();
+  statusEl.textContent = "Cargando modelos...";
+  await Promise.all([
+    faceapi.nets.tinyFaceDetector.loadFromUri("/models"),
+    faceapi.nets.faceLandmark68Net.loadFromUri("/models"),
+    faceapi.nets.faceRecognitionNet.loadFromUri("/models")
+  ]);
+  statusEl.textContent = "Modelos cargados. Iniciando cámara...";
+
+  // Acceso a cámara
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      overlay.width = video.videoWidth;
+      overlay.height = video.videoHeight;
+      statusEl.textContent = "Acerca tu rostro a la cámara...";
+    };
+  } catch (err) {
+    statusEl.textContent = "Error: no se pudo acceder a la cámara.";
+    console.error(err);
+    return;
+  }
+
+  async function identify() {
+    try {
+      // Capturar imagen del video (optimizado para velocidad)
+      const canvas = document.createElement('canvas');
+      
+      // Reducir resolución para acelerar procesamiento
+      const maxWidth = 640;
+      const scale = Math.min(1, maxWidth / video.videoWidth);
+      
+      canvas.width = video.videoWidth * scale;
+      canvas.height = video.videoHeight * scale;
+      
+      const context = canvas.getContext('2d');
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      
+      // Convertir a base64 con menor calidad para acelerar transferencia
+      const imageData = canvas.toDataURL('image/jpeg', 0.7);
+      
+      const res = await fetch("/identify-user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageData })
+      });
+      return await res.json();
+    } catch (err) {
+      console.error("Error en identificación:", err);
+      return null;
+    }
+  }
+
+  async function loop() {
+    if (!recognizing || video.paused || video.ended) return;
+
+    const detection = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+    if (detection) {
+      ctx.strokeStyle = "#00ff00";
+      ctx.lineWidth = 2;
+      const box = detection.box;
+      ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+      // Solo hacer identificación si no está procesando y ha pasado el delay
+      const currentTime = Date.now();
+      if (!isProcessing && (currentTime - lastIdentificationTime) > IDENTIFICATION_DELAY) {
+        isProcessing = true;
+        lastIdentificationTime = currentTime;
+        statusEl.textContent = "🔍 Procesando identificación...";
+        
+        try {
+          const result = await identify();
+
+          if(result && result.found) {
+            let mensaje = `👤 ${result.nombre} ${result.apellido}`;
+            
+            if (result.asistencia) {
+              if (result.asistencia.registrado) {
+                mensaje += ` ✅ Asistencia registrada en ${result.aula}`;
+              } else if (result.asistencia.motivo === "delay") {
+                mensaje += ` ⏱️ Asistencia ya registrada (${result.asistencia.tiempoRestante}min restantes)`;
+              } else {
+                mensaje += ` ⚠️ Error en asistencia`;
+              }
+            }
+            
+            statusEl.textContent = mensaje;
+            statusEl.className = "status-success";
+            recognizing = false;
+            recaptureBtn.style.display = "inline-block";
+            return;
+          } else if (result && result.error) {
+            statusEl.textContent = `❌ ${result.error}`;
+            statusEl.className = "status-fail";
+            attemptCount++;
+          } else {
+            attemptCount++;
+            statusEl.textContent = `🔄 Intento ${attemptCount}/${MAX_ATTEMPTS} - No identificado`;
+            statusEl.className = "status-fail";
+          }
+          
+          if(attemptCount >= MAX_ATTEMPTS) {
+            statusEl.textContent = "❌ No se pudo identificar después de varios intentos.";
+            statusEl.className = "status-fail";
+            retryBtn.style.display = "inline-block";
+            recaptureBtn.style.display = "inline-block";
+            recognizing = false;
+            return;
+          }
+        } catch (err) {
+          console.error("Error en identificación:", err);
+          statusEl.textContent = "❌ Error procesando identificación";
+          statusEl.className = "status-fail";
+        } finally {
+          isProcessing = false;
+        }
+      } else if (isProcessing) {
+        statusEl.textContent = "⏳ Procesando...";
+      } else {
+        statusEl.textContent = `✅ Rostro detectado - Esperando ${Math.ceil((IDENTIFICATION_DELAY - (currentTime - lastIdentificationTime)) / 1000)}s`;
+      }
+    } else {
+      ctx.fillStyle = "rgba(255,0,0,0.8)";
+      ctx.font = "18px Arial";
+      ctx.fillText("No se detecta rostro", 10, 22);
+      statusEl.textContent = "🔍 Acerca tu rostro a la cámara...";
+      statusEl.className = "";
+    }
+
+    requestAnimationFrame(loop);
+  }
+
+  video.addEventListener("play", () => {
+    recognizing = true;
+    loop();
+  });
+
+  retryBtn.addEventListener("click", () => {
+    attemptCount = 0;
+    recognizing = true;
+    retryBtn.style.display = "none";
+    recaptureBtn.style.display = "none";
+    statusEl.textContent = "Acerca tu rostro a la cámara...";
+    statusEl.className = "";
+    loop();
+  });
+
+  recaptureBtn.addEventListener("click", () => {
+    attemptCount = 0;
+    recognizing = true;
+    retryBtn.style.display = "none";
+    recaptureBtn.style.display = "none";
+    statusEl.textContent = "Acerca tu rostro a la cámara...";
+    statusEl.className = "";
+    loop();
+  });
+
+})();
+</script>
+</body>
+</html>
