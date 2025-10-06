@@ -1,5 +1,8 @@
-face-recognition==1.3.0
-Pillow==10.0.1
-numpy==1.24.3
-dlib==19.24.2
-cmake==3.27.7
+# Versiones compatibles con Python 3.9-3.11
+# Usar dlib precompilado para evitar problemas de compilación donde esté disponible
+dlib-binary==19.21.99; platform_machine == "x86_64"
+dlib>=19.22.0; platform_machine != "x86_64"
+face-recognition>=1.3.0
+Pillow>=10.0.0
+numpy>=1.21.0
+cmake>=3.18.0
