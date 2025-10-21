@@ -84,7 +84,23 @@ Verás algo como esto:
 #### 3️⃣ **Acceder a las Páginas Web**
 - 🏠 **Página Principal**: http://localhost:3000 (Registro de usuarios)
 - 🔍 **Identificación**: http://localhost:3000/identify.html (Reconocimiento facial)
-- 📋 **Asistencias**: http://localhost:3000/asistencias.html (Ver registros)
+-  **Panel Admin**: http://localhost:3000/login.html (Administración completa)
+  - 👥 Gestión de usuarios
+  - 📊 Vista de asistencias
+  - 📈 Estadísticas en tiempo real
+  - 📥 Exportación de datos
+
+#### 4️⃣ **Acceso al Panel de Administración**
+
+**Credenciales por defecto:**
+- 👤 Usuario: `admin`
+- 🔑 Contraseña: `admin123`
+
+⚠️ **IMPORTANTE**: Cambia estas credenciales en el archivo `.env`:
+```bash
+ADMIN_USERNAME=tu_usuario
+ADMIN_PASSWORD=tu_contraseña_segura
+```
 
 ---
 
@@ -114,16 +130,203 @@ Verás algo como esto:
 
 ### 📊 **Ver Registro de Asistencias**
 
-1. **Abrir** http://localhost:3000/asistencias.html  
-2. **Filtrar por**:
+**Ahora integrado en el Panel de Administración**
+
+1. **Acceder al panel**: http://localhost:3000/login.html
+2. **Iniciar sesión** con credenciales de administrador
+3. **Ir a la pestaña "Asistencias"**
+4. **Filtrar por**:
    - Fecha específica
-   - Rango de fechas
-   - Usuario particular
-   - Aula específica
+   - Rango de fechas (desde/hasta)
+   - Documento de usuario
+5. **Exportar datos**:
+   - 📊 CSV (Excel compatible)
+   - 📄 JSON (para procesamiento)
+
+### 🔐 **Panel de Administración**
+
+El panel de administración permite gestionar usuarios registrados y ver estadísticas del sistema.
+
+#### **Acceder al Panel**
+1. **Abrir** http://localhost:3000/login.html
+2. **Ingresar credenciales**:
+   - Usuario: `admin` (por defecto)
+   - Contraseña: `admin123` (por defecto)
+3. **Acceder al dashboard** con:
+   - 👥 Lista de usuarios registrados
+   - 🔍 Búsqueda y filtros
+   - 📊 Estadísticas en tiempo real
+   - 🗑️ Eliminación de usuarios
+   - 👁️ Ver detalles completos
+
+#### **Funcionalidades del Panel Admin**
+- ✅ Ver todos los usuarios registrados
+- ✅ Buscar por documento, nombre o correo
+- ✅ Ver detalles completos de cada usuario
+- ✅ Eliminar usuarios (también elimina sus asistencias)
+- ✅ **Ver y filtrar asistencias:**
+  - Por fecha específica o rango de fechas
+  - Por documento de usuario
+  - Exportar a CSV o JSON
+  - Estadísticas de asistencias filtradas
+- ✅ Estadísticas en tiempo real:
+  - Total de usuarios
+  - Asistencias del día
+  - Asistencias de la semana
+  - Usuarios activos
+
+#### **Seguridad**
+- 🔒 Autenticación con token JWT-like
+- ⏱️ Sesiones que expiran en 24 horas
+- 🔐 Contraseñas hasheadas con SHA-256
+- 🛡️ Rutas protegidas con middleware
+
+⚠️ **Cambiar credenciales en producción**:
+```bash
+# En archivo .env
+ADMIN_USERNAME=mi_usuario_seguro
+ADMIN_PASSWORD=MiContraseñaSegura123!
+```
 
 ---
 
-## 🛠 Configuración Avanzada
+## � Gestión de Credenciales de Administrador
+
+### ⚙️ **Configuración Inicial**
+
+El sistema gestiona las credenciales **exclusivamente desde el archivo `.env`**. No se requieren scripts adicionales.
+
+#### **1. Crear archivo `.env`**
+
+Si no existe, copia el archivo de ejemplo:
+
+```bash
+# Windows
+copy .env.example .env
+
+# Linux/Mac
+cp .env.example .env
+```
+
+#### **2. Editar credenciales**
+
+Abre el archivo `.env` y configura:
+
+```env
+# Credenciales de Administrador
+# ⚠️ CAMBIAR ESTAS CREDENCIALES EN PRODUCCIÓN
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=admin123
+```
+
+#### **3. Iniciar servidor**
+
+```bash
+npm start
+```
+
+**¡Listo!** El sistema crea automáticamente el usuario administrador.
+
+### 🔄 **Cambiar Credenciales**
+
+**Proceso simple:**
+
+1. **Detener el servidor**: `Ctrl + C`
+
+2. **Editar `.env`**:
+   ```env
+   ADMIN_USERNAME=nuevo_usuario
+   ADMIN_PASSWORD=Nueva_Contraseña_Segura_2025!
+   ```
+
+3. **Reiniciar servidor**: `npm start`
+
+4. **Usar nuevas credenciales** en http://localhost:3000/login.html
+
+### 🔒 **Recomendaciones de Seguridad**
+
+#### ✅ **Contraseñas Fuertes**
+
+**Características:**
+- ✅ Mínimo 12 caracteres
+- ✅ Mayúsculas y minúsculas
+- ✅ Números
+- ✅ Símbolos especiales (!@#$%^&*)
+
+**Ejemplos:**
+
+```env
+# ❌ DÉBIL - No usar en producción
+ADMIN_PASSWORD=admin123
+ADMIN_PASSWORD=password
+
+# ✅ FUERTE - Recomendado
+ADMIN_PASSWORD=Segur0_2025!@FaceCapture
+ADMIN_PASSWORD=M1$i$t3m4D3As1st3nc14$!
+```
+
+#### 🚨 **Nunca Hagas Esto**
+
+❌ No uses contraseñas predecibles:
+- `admin`, `123456`, `password`
+- Tu nombre o fecha de nacimiento
+- Palabras del diccionario
+
+❌ No compartas las credenciales:
+- No las envíes por email/chat
+- No las publiques en repositorios públicos
+
+❌ No uses credenciales por defecto en producción
+
+### 🔍 **Verificación**
+
+Al iniciar el servidor, verás:
+
+```bash
+🚀 Servidor en http://localhost:3000
+🏫 Aula configurada: AULA_101
+⏱️ Delay de asistencia: 2 horas
+✅ Conectado a MongoDB
+🔑 Admin por defecto creado
+   Usuario: admin
+   Contraseña: admin123
+   ⚠️  CAMBIA LA CONTRASEÑA EN PRODUCCIÓN
+```
+
+### 🚨 **Solución de Problemas**
+
+#### **No puedo iniciar sesión**
+
+**Verifica:**
+1. ✅ Servidor corriendo (`npm start`)
+2. ✅ MongoDB conectado
+3. ✅ Credenciales correctas en `.env`
+4. ✅ Sin espacios extra:
+   ```env
+   # ❌ INCORRECTO
+   ADMIN_USERNAME = admin
+   
+   # ✅ CORRECTO
+   ADMIN_USERNAME=admin
+   ```
+
+#### **Olvidé mi contraseña**
+
+**Solución:**
+1. Detén el servidor (`Ctrl+C`)
+2. Borra la colección de admins en MongoDB:
+   ```bash
+   # En MongoDB Compass o mongosh
+   use faceDB
+   db.admins.deleteMany({})
+   ```
+3. Edita `.env` con nueva contraseña
+4. Reinicia: `npm start`
+5. Se creará nuevo admin con credenciales de `.env`
+
+---
+
+## �🛠 Configuración Avanzada
 
 ### ⚙️ **Variables de Entorno** (archivo .env)
 ```bash
@@ -189,7 +392,8 @@ Face-Capture/
 ├── 🌐 public/                  # Interfaz web
 │   ├── 🏠 index.html           # → Página de registro
 │   ├── 🔍 identify.html        # → Página de identificación  
-│   ├── 📋 asistencias.html     # → Página de asistencias
+│   ├── � login.html           # → Login administrador
+│   ├── 👤 admin.html           # → Panel de administración
 │   ├── ⚡ script.js            # → Lógica frontend
 │   └── 🧠 models/              # → Modelos Face-API.js
 ├── 🐍 python_local/            # Python 3.11.9 (si se instala automáticamente)
@@ -302,6 +506,62 @@ fetch('/asistencias?fecha=2025-10-05')
 
 // Filtradas por usuario
 fetch('/asistencias?documento=12345678')
+```
+
+### **🔐 Administración (Requiere Autenticación)**
+
+#### **POST** `/api/admin/login` - Login de administrador
+```javascript
+fetch('/api/admin/login', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ 
+    username: 'admin', 
+    password: 'admin123' 
+  })
+})
+// Retorna: { success: true, token: 'abc123...', username: 'admin' }
+```
+
+#### **GET** `/api/admin/verify` - Verificar token
+```javascript
+fetch('/api/admin/verify', {
+  headers: {
+    'Authorization': 'Bearer abc123...'
+  }
+})
+// Retorna: { valid: true, username: 'admin' }
+```
+
+#### **GET** `/api/admin/users` - Obtener todos los usuarios
+```javascript
+fetch('/api/admin/users', {
+  headers: {
+    'Authorization': 'Bearer abc123...'
+  }
+})
+// Retorna: { success: true, users: [...] }
+```
+
+#### **DELETE** `/api/admin/users/:documento` - Eliminar usuario
+```javascript
+fetch('/api/admin/users/12345678', {
+  method: 'DELETE',
+  headers: {
+    'Authorization': 'Bearer abc123...'
+  }
+})
+// Retorna: { success: true, message: '...', user: {...} }
+```
+
+#### **GET** `/api/admin/stats` - Estadísticas del sistema
+```javascript
+fetch('/api/admin/stats', {
+  headers: {
+    'Authorization': 'Bearer abc123...'
+  }
+})
+// Retorna: { totalUsers, todayAttendance, weekAttendance, activeUsers }
 ```
 
 ---

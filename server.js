@@ -7,6 +7,7 @@ import { spawn } from "child_process";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
 import moment from "moment-timezone";
+import crypto from "crypto";
 
 // Cargar variables de entorno
 dotenv.config();
@@ -27,9 +28,6 @@ const ASISTENCIA_DELAY_HORAS = parseInt(process.env.ASISTENCIA_DELAY_HORAS) || 2
 
 // --- Conexión MongoDB ---
 const MONGO_URI = process.env.MONGO_URI || "mongodb://localhost:27017/faceDB";
-mongoose.connect(MONGO_URI)
-  .then(() => console.log("✅ Conectado a MongoDB"))
-  .catch(err => console.error("❌ Error MongoDB:", err));
 
 const userSchema = new mongoose.Schema({
   documento: { type: String, unique: true },
@@ -60,6 +58,88 @@ asistenciaSchema.index({ aulaId: 1, userId: 1, fechaHora: -1 });
 asistenciaSchema.index({ documento: 1, aulaId: 1, fechaHora: -1 });
 
 const Asistencia = mongoose.model("Asistencia", asistenciaSchema);
+
+// Esquema de Admin
+const adminSchema = new mongoose.Schema({
+  username: { type: String, unique: true, required: true },
+  password: { type: String, required: true }, // Hasheada con crypto
+  createdAt: { type: Date, default: Date.now }
+});
+
+const Admin = mongoose.model("Admin", adminSchema);
+
+// Tokens de sesión en memoria (en producción usar Redis)
+const activeSessions = new Map();
+
+// Funciones de autenticación
+function hashPassword(password) {
+  return crypto.createHash('sha256').update(password).digest('hex');
+}
+
+function generateToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+function verifyToken(token) {
+  const session = activeSessions.get(token);
+  if (!session) return null;
+  
+  // Verificar si el token ha expirado (24 horas)
+  const expirationTime = 24 * 60 * 60 * 1000;
+  if (Date.now() - session.createdAt > expirationTime) {
+    activeSessions.delete(token);
+    return null;
+  }
+  
+  return session;
+}
+
+// Middleware para verificar autenticación de admin
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'No autorizado' });
+  }
+  
+  const token = authHeader.substring(7);
+  const session = verifyToken(token);
+  
+  if (!session) {
+    return res.status(401).json({ error: 'Token inválido o expirado' });
+  }
+  
+  req.admin = session.admin;
+  next();
+}
+
+// Crear admin por defecto si no existe
+async function createDefaultAdmin() {
+  try {
+    const adminCount = await Admin.countDocuments();
+    if (adminCount === 0) {
+      const defaultAdmin = new Admin({
+        username: process.env.ADMIN_USERNAME || 'admin',
+        password: hashPassword(process.env.ADMIN_PASSWORD || 'admin123')
+      });
+      await defaultAdmin.save();
+      console.log('🔑 Admin por defecto creado');
+      console.log(`   Usuario: ${defaultAdmin.username}`);
+      console.log(`   Contraseña: ${process.env.ADMIN_PASSWORD || 'admin123'}`);
+      console.log('   ⚠️  CAMBIA LA CONTRASEÑA EN PRODUCCIÓN');
+    }
+  } catch (error) {
+    console.error('Error creando admin por defecto:', error);
+  }
+}
+
+// Llamar después de conectar a MongoDB
+mongoose.connect(MONGO_URI)
+  .then(() => {
+    console.log("✅ Conectado a MongoDB");
+    createDefaultAdmin();
+  })
+  .catch(err => console.error("❌ Error MongoDB:", err));
 
 // Middleware
 app.use(express.json());
@@ -362,23 +442,36 @@ app.post("/identify-user", async (req, res) => {
   }
 });
 
-// Endpoint: consultar asistencias del aula actual
-app.get("/asistencias", async (req, res) => {
+// Endpoint: consultar asistencias del aula actual (SOLO ADMIN)
+app.get("/asistencias", requireAuth, async (req, res) => {
   try {
-    const { fecha, limite = 50 } = req.query;
+    const { fecha, documento, limite = 50 } = req.query;
     
     let query = { aulaId: AULA_ID };
     
     // Filtrar por fecha si se proporciona
     if (fecha) {
-      const fechaInicio = new Date(fecha);
-      const fechaFin = new Date(fechaInicio);
-      fechaFin.setDate(fechaFin.getDate() + 1);
+      // Crear fecha en zona horaria de Colombia (UTC-5)
+      // El input viene como "2025-09-25" (YYYY-MM-DD)
+      const [year, month, day] = fecha.split('-').map(Number);
+      
+      // Crear fecha usando moment-timezone para Colombia
+      const fechaInicioColombia = moment.tz(`${year}-${month}-${day}`, 'YYYY-M-D', 'America/Bogota');
+      const fechaFinColombia = fechaInicioColombia.clone().add(1, 'day');
       
       query.fechaHora = {
-        $gte: fechaInicio,
-        $lt: fechaFin
+        $gte: fechaInicioColombia.toDate(),
+        $lt: fechaFinColombia.toDate()
       };
+      
+      console.log(`📅 Filtro de fecha: ${fecha}`);
+      console.log(`   Inicio: ${fechaInicioColombia.format('YYYY-MM-DD HH:mm:ss')} (Colombia)`);
+      console.log(`   Fin: ${fechaFinColombia.format('YYYY-MM-DD HH:mm:ss')} (Colombia)`);
+    }
+    
+    // Filtrar por documento si se proporciona
+    if (documento) {
+      query.documento = documento;
     }
     
     const asistencias = await Asistencia.find(query)
@@ -397,8 +490,8 @@ app.get("/asistencias", async (req, res) => {
   }
 });
 
-// Endpoint: estadísticas de asistencia
-app.get("/asistencias/stats", async (req, res) => {
+// Endpoint: estadísticas de asistencia (SOLO ADMIN)
+app.get("/asistencias/stats", requireAuth, async (req, res) => {
   try {
     const hoyLocal = getFechaLocal();
     const hoy = new Date(hoyLocal);
@@ -429,8 +522,13 @@ app.get("/asistencias/stats", async (req, res) => {
   }
 });
 
-// Endpoint para verificar fechas (debug)
+// Endpoint para verificar fechas (debug - solo en desarrollo)
 app.get("/debug/fecha", (req, res) => {
+  // En producción, comentar o eliminar este endpoint
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Not found' });
+  }
+  
   const ahoraUTC = new Date();
   const ahoraLocal = getFechaLocal();
   const momentColombia = moment().tz('America/Bogota');
@@ -446,6 +544,165 @@ app.get("/debug/fecha", (req, res) => {
     offsetServidor: ahoraUTC.getTimezoneOffset(),
     diferencia: `${(ahoraUTC.getTime() - ahoraLocal.getTime()) / (1000 * 60 * 60)} horas`
   });
+});
+
+// ========== ENDPOINTS DE ADMINISTRACIÓN ==========
+
+// Login de administrador
+app.post("/api/admin/login", async (req, res) => {
+  try {
+    const { username, password } = req.body;
+    
+    if (!username || !password) {
+      return res.status(400).json({ success: false, message: 'Usuario y contraseña requeridos' });
+    }
+    
+    // Buscar admin
+    const admin = await Admin.findOne({ username });
+    
+    if (!admin || admin.password !== hashPassword(password)) {
+      return res.status(401).json({ success: false, message: 'Usuario o contraseña incorrectos' });
+    }
+    
+    // Generar token
+    const token = generateToken();
+    activeSessions.set(token, {
+      admin: { username: admin.username, id: admin._id },
+      createdAt: Date.now()
+    });
+    
+    res.json({ 
+      success: true, 
+      token,
+      username: admin.username
+    });
+  } catch (error) {
+    console.error('Error en login:', error);
+    res.status(500).json({ success: false, message: 'Error del servidor' });
+  }
+});
+
+// Verificar token
+app.get("/api/admin/verify", (req, res) => {
+  const authHeader = req.headers.authorization;
+  
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.json({ valid: false });
+  }
+  
+  const token = authHeader.substring(7);
+  const session = verifyToken(token);
+  
+  if (!session) {
+    return res.json({ valid: false });
+  }
+  
+  res.json({ 
+    valid: true, 
+    username: session.admin.username 
+  });
+});
+
+// Obtener todos los usuarios (solo admin)
+app.get("/api/admin/users", requireAuth, async (req, res) => {
+  try {
+    const users = await User.find({}).select('-__v').lean();
+    
+    res.json({ 
+      success: true, 
+      users: users.map(user => ({
+        ...user,
+        descriptor: user.descriptor ? 'registrado' : null
+      }))
+    });
+  } catch (error) {
+    console.error('Error obteniendo usuarios:', error);
+    res.status(500).json({ success: false, message: 'Error al obtener usuarios' });
+  }
+});
+
+// Eliminar usuario (solo admin)
+app.delete("/api/admin/users/:documento", requireAuth, async (req, res) => {
+  try {
+    const { documento } = req.params;
+    
+    // Eliminar usuario
+    const user = await User.findOneAndDelete({ documento });
+    
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'Usuario no encontrado' });
+    }
+    
+    // Eliminar asistencias relacionadas
+    await Asistencia.deleteMany({ documento });
+    
+    console.log(`🗑️ Usuario eliminado: ${user.nombre} ${user.apellido} (${documento})`);
+    
+    res.json({ 
+      success: true, 
+      message: 'Usuario eliminado exitosamente',
+      user: { 
+        nombre: user.nombre, 
+        apellido: user.apellido,
+        documento: user.documento 
+      }
+    });
+  } catch (error) {
+    console.error('Error eliminando usuario:', error);
+    res.status(500).json({ success: false, message: 'Error al eliminar usuario' });
+  }
+});
+
+// Obtener estadísticas (solo admin)
+app.get("/api/admin/stats", requireAuth, async (req, res) => {
+  try {
+    const totalUsers = await User.countDocuments();
+    
+    // Asistencias de hoy
+    const hoy = getFechaLocal();
+    const inicioHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const finHoy = new Date(inicioHoy);
+    finHoy.setDate(finHoy.getDate() + 1);
+    
+    const todayAttendance = await Asistencia.countDocuments({
+      aulaId: AULA_ID,
+      fechaHora: { $gte: inicioHoy, $lt: finHoy }
+    });
+    
+    // Asistencias de esta semana
+    const inicioSemana = new Date(hoy);
+    inicioSemana.setDate(hoy.getDate() - hoy.getDay());
+    inicioSemana.setHours(0, 0, 0, 0);
+    
+    const weekAttendance = await Asistencia.countDocuments({
+      aulaId: AULA_ID,
+      fechaHora: { $gte: inicioSemana }
+    });
+    
+    // Usuarios activos (con al menos una asistencia)
+    const activeUsers = await Asistencia.distinct('userId', { aulaId: AULA_ID });
+    
+    res.json({
+      success: true,
+      totalUsers,
+      todayAttendance,
+      weekAttendance,
+      activeUsers: activeUsers.length
+    });
+  } catch (error) {
+    console.error('Error obteniendo estadísticas:', error);
+    res.status(500).json({ success: false, message: 'Error al obtener estadísticas' });
+  }
+});
+
+// Cerrar sesión (opcional, el token simplemente dejará de usarse en el cliente)
+app.post("/api/admin/logout", requireAuth, (req, res) => {
+  const authHeader = req.headers.authorization;
+  const token = authHeader.substring(7);
+  
+  activeSessions.delete(token);
+  
+  res.json({ success: true, message: 'Sesión cerrada' });
 });
 
 app.listen(PORT, () => {
